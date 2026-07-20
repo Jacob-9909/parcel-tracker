@@ -14,11 +14,18 @@ function timeAgo(ts) {
   if (s < 86400) return `${Math.floor(s / 3600)}시간 전`;
   return `${Math.floor(s / 86400)}일 전`;
 }
+function fmtDateTime(ts) {
+  if (!ts) return "";
+  const d = new Date(ts);
+  const p = (n) => String(n).padStart(2, "0");
+  return `${d.getMonth() + 1}/${d.getDate()} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
 
 export default function Home() {
   const [carrier, setCarrier] = useState("dhl");
   const [input, setInput] = useState("");
   const [items, setItems] = useState([]);
+  const [open, setOpen] = useState({}); // id → 타임라인 펼침 여부
   const itemsRef = useRef(items);
   itemsRef.current = items;
 
@@ -52,7 +59,16 @@ export default function Home() {
         prev.map((x) => {
           if (x.id !== item.id) return x;
           const wasDelivered = x.delivered;
-          const next = { ...x, checking: false, error: data.error || null, status: data.status ?? x.status, delivered: !!data.delivered, checkedAt: Date.now() };
+          const next = {
+            ...x,
+            checking: false,
+            error: data.error || null,
+            status: data.status ?? x.status,
+            delivered: !!data.delivered,
+            updatedAt: data.updatedAt ?? x.updatedAt ?? null,
+            events: data.events ?? x.events ?? [],
+            checkedAt: Date.now(),
+          };
           if (!wasDelivered && next.delivered) notify(next);
           return next;
         })
@@ -68,7 +84,7 @@ export default function Home() {
     if (typeof Notification !== "undefined" && Notification.permission === "default") {
       await Notification.requestPermission();
     }
-    const item = { id: `${carrier}-${trackingNumber}-${Date.now()}`, carrier, trackingNumber, status: "조회 중…", delivered: false, checking: true };
+    const item = { id: `${carrier}-${trackingNumber}-${Date.now()}`, carrier, trackingNumber, status: "조회 중…", delivered: false, events: [], checking: true };
     setItems((prev) => [item, ...prev]);
     setInput("");
     check(item);
@@ -76,6 +92,9 @@ export default function Home() {
 
   function remove(id) {
     setItems((prev) => prev.filter((x) => x.id !== id));
+  }
+  function toggle(id) {
+    setOpen((o) => ({ ...o, [id]: !o[id] }));
   }
 
   useEffect(() => {
@@ -123,38 +142,69 @@ export default function Home() {
         </div>
       ) : (
         <ul className="list">
-          {items.map((x) => (
-            <li key={x.id} className={`card ${x.delivered ? "delivered" : ""}`}>
-              <div className="icon">{x.delivered ? "✅" : x.error ? "⚠️" : "🚚"}</div>
-              <div className="meta">
-                <div className="top">
-                  <span className={`chip ${x.carrier}`}>{CARRIERS[x.carrier]}</span>
-                  <span className="num">{x.trackingNumber}</span>
+          {items.map((x) => {
+            const events = x.events || [];
+            const isOpen = open[x.id];
+            return (
+              <li key={x.id} className={`card ${x.delivered ? "delivered" : ""}`}>
+                <div className="card-main">
+                  <div className="icon">{x.delivered ? "✅" : x.error ? "⚠️" : "🚚"}</div>
+                  <div className="meta">
+                    <div className="top">
+                      <span className={`chip ${x.carrier}`}>{CARRIERS[x.carrier]}</span>
+                      <span className="num">{x.trackingNumber}</span>
+                    </div>
+                    <div className={`status ${x.error ? "err" : ""}`}>
+                      {x.checking ? (
+                        <><span className="pulse" /> 조회 중…</>
+                      ) : x.error ? (
+                        x.error
+                      ) : (
+                        <>
+                          {!x.delivered && <span className="pulse" />}
+                          <span>{x.status}</span>
+                          {x.updatedAt ? <span className="when">· {fmtDateTime(x.updatedAt)}</span> : null}
+                        </>
+                      )}
+                    </div>
+                    {!x.checking && !x.error && x.checkedAt ? (
+                      <div className="checked">{timeAgo(x.checkedAt)} 확인함</div>
+                    ) : null}
+                  </div>
+                  <div className="actions">
+                    {events.length > 0 && (
+                      <button className={`ghost ${isOpen ? "up" : ""}`} onClick={() => toggle(x.id)} title="운송 이력">
+                        <ChevronIcon />
+                      </button>
+                    )}
+                    <button className={`ghost ${x.checking ? "spin" : ""}`} onClick={() => check(x)} disabled={x.checking} title="새로고침">
+                      <RefreshIcon />
+                    </button>
+                    <button className="ghost" onClick={() => remove(x.id)} title="삭제">
+                      <TrashIcon />
+                    </button>
+                  </div>
                 </div>
-                <div className={`status ${x.error ? "err" : ""}`}>
-                  {x.checking ? (
-                    <><span className="pulse" /> 조회 중…</>
-                  ) : x.error ? (
-                    x.error
-                  ) : (
-                    <>
-                      {!x.delivered && <span className="pulse" />}
-                      {x.status}
-                      {x.checkedAt ? ` · ${timeAgo(x.checkedAt)}` : ""}
-                    </>
-                  )}
-                </div>
-              </div>
-              <div className="actions">
-                <button className={`ghost ${x.checking ? "spin" : ""}`} onClick={() => check(x)} disabled={x.checking} title="새로고침">
-                  <RefreshIcon />
-                </button>
-                <button className="ghost" onClick={() => remove(x.id)} title="삭제">
-                  <TrashIcon />
-                </button>
-              </div>
-            </li>
-          ))}
+
+                {isOpen && events.length > 0 && (
+                  <ol className="timeline">
+                    {[...events].reverse().map((e, i) => (
+                      <li key={i} className={i === 0 ? "cur" : ""}>
+                        <span className="tdot" />
+                        <div className="tbody">
+                          <div className="tk">{e.kind}</div>
+                          <div className="tm">
+                            {e.time ? fmtDateTime(e.time) : e.timeString}
+                            {e.where ? ` · ${e.where}` : ""}
+                          </div>
+                        </div>
+                      </li>
+                    ))}
+                  </ol>
+                )}
+              </li>
+            );
+          })}
         </ul>
       )}
     </main>
@@ -179,6 +229,13 @@ function TrashIcon() {
   return (
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
       <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6" />
+    </svg>
+  );
+}
+function ChevronIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="m6 9 6 6 6-6" />
     </svg>
   );
 }
