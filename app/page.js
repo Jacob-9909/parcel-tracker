@@ -1,0 +1,184 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+
+const POLL_MS = 5 * 60 * 1000; // 5분마다 자동 조회
+const STORE_KEY = "watched-parcels";
+const CARRIERS = { dhl: "DHL", fedex: "FedEx" };
+
+function timeAgo(ts) {
+  if (!ts) return "";
+  const s = Math.floor((Date.now() - ts) / 1000);
+  if (s < 60) return "방금";
+  if (s < 3600) return `${Math.floor(s / 60)}분 전`;
+  if (s < 86400) return `${Math.floor(s / 3600)}시간 전`;
+  return `${Math.floor(s / 86400)}일 전`;
+}
+
+export default function Home() {
+  const [carrier, setCarrier] = useState("dhl");
+  const [input, setInput] = useState("");
+  const [items, setItems] = useState([]);
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+
+  useEffect(() => {
+    try {
+      setItems(JSON.parse(localStorage.getItem(STORE_KEY) || "[]"));
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    localStorage.setItem(STORE_KEY, JSON.stringify(items));
+  }, [items]);
+
+  function notify(item) {
+    if (typeof Notification !== "undefined" && Notification.permission === "granted") {
+      new Notification("📦 도착 완료", { body: `${CARRIERS[item.carrier]} ${item.trackingNumber} 배송이 도착했어요.` });
+    }
+    fetch("/api/notify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ carrier: item.carrier, trackingNumber: item.trackingNumber, status: item.status }),
+    }).catch(() => {});
+  }
+
+  async function check(item) {
+    setItems((prev) => prev.map((x) => (x.id === item.id ? { ...x, checking: true } : x)));
+    try {
+      const res = await fetch(`/api/track?carrier=${item.carrier}&trackingNumber=${encodeURIComponent(item.trackingNumber)}`);
+      const data = await res.json();
+      setItems((prev) =>
+        prev.map((x) => {
+          if (x.id !== item.id) return x;
+          const wasDelivered = x.delivered;
+          const next = { ...x, checking: false, error: data.error || null, status: data.status ?? x.status, delivered: !!data.delivered, checkedAt: Date.now() };
+          if (!wasDelivered && next.delivered) notify(next);
+          return next;
+        })
+      );
+    } catch (e) {
+      setItems((prev) => prev.map((x) => (x.id === item.id ? { ...x, checking: false, error: String(e) } : x)));
+    }
+  }
+
+  async function add() {
+    const trackingNumber = input.replace(/\s+/g, ""); // 공백 전부 제거
+    if (!trackingNumber) return;
+    if (typeof Notification !== "undefined" && Notification.permission === "default") {
+      await Notification.requestPermission();
+    }
+    const item = { id: `${carrier}-${trackingNumber}-${Date.now()}`, carrier, trackingNumber, status: "조회 중…", delivered: false, checking: true };
+    setItems((prev) => [item, ...prev]);
+    setInput("");
+    check(item);
+  }
+
+  function remove(id) {
+    setItems((prev) => prev.filter((x) => x.id !== id));
+  }
+
+  useEffect(() => {
+    const t = setInterval(() => {
+      itemsRef.current.filter((x) => !x.delivered && !x.checking).forEach(check);
+    }, POLL_MS);
+    return () => clearInterval(t);
+  }, []);
+
+  return (
+    <main className="wrap">
+      <div className="hero">
+        <span className="badge">◍ 실시간 배송 추적</span>
+        <h1>택배 도착 알림</h1>
+        <p>택배사를 고르고 송장번호를 입력하세요.<br />5분마다 자동으로 조회하고 도착하면 알림을 보냅니다.</p>
+      </div>
+
+      <div className="toggle">
+        <span className={`glider ${carrier}`} />
+        {Object.entries(CARRIERS).map(([key, label]) => (
+          <button key={key} className={key} aria-selected={carrier === key} onClick={() => setCarrier(key)}>
+            <span className="dot" />
+            {label}
+          </button>
+        ))}
+      </div>
+
+      <div className="field">
+        <SearchIcon />
+        <input
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && add()}
+          placeholder={`${CARRIERS[carrier]} 송장번호 입력 후 Enter`}
+          inputMode="numeric"
+          autoComplete="off"
+        />
+      </div>
+      <p className="hint">첫 등록 시 브라우저 알림을 허용하면 도착 팝업을 받을 수 있어요.</p>
+
+      {items.length === 0 ? (
+        <div className="empty">
+          <div className="big">📭</div>
+          <p>아직 추적 중인 택배가 없어요.<br />위에 송장번호를 입력해 추가해보세요.</p>
+        </div>
+      ) : (
+        <ul className="list">
+          {items.map((x) => (
+            <li key={x.id} className={`card ${x.delivered ? "delivered" : ""}`}>
+              <div className="icon">{x.delivered ? "✅" : x.error ? "⚠️" : "🚚"}</div>
+              <div className="meta">
+                <div className="top">
+                  <span className={`chip ${x.carrier}`}>{CARRIERS[x.carrier]}</span>
+                  <span className="num">{x.trackingNumber}</span>
+                </div>
+                <div className={`status ${x.error ? "err" : ""}`}>
+                  {x.checking ? (
+                    <><span className="pulse" /> 조회 중…</>
+                  ) : x.error ? (
+                    x.error
+                  ) : (
+                    <>
+                      {!x.delivered && <span className="pulse" />}
+                      {x.status}
+                      {x.checkedAt ? ` · ${timeAgo(x.checkedAt)}` : ""}
+                    </>
+                  )}
+                </div>
+              </div>
+              <div className="actions">
+                <button className={`ghost ${x.checking ? "spin" : ""}`} onClick={() => check(x)} disabled={x.checking} title="새로고침">
+                  <RefreshIcon />
+                </button>
+                <button className="ghost" onClick={() => remove(x.id)} title="삭제">
+                  <TrashIcon />
+                </button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </main>
+  );
+}
+
+function SearchIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+      <circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" />
+    </svg>
+  );
+}
+function RefreshIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M21 12a9 9 0 1 1-2.6-6.4" /><path d="M21 3v5h-5" />
+    </svg>
+  );
+}
+function TrashIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6" />
+    </svg>
+  );
+}

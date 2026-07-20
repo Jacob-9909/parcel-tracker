@@ -1,0 +1,18 @@
+# dependencies
+/node_modules
+
+# next.js
+/.next
+/out
+
+# env (⚠️ 비밀키 커밋 금지 — .env.local.example만 커밋됨)
+.env
+.env*.local
+
+# vercel
+/.vercel
+
+# misc
+*.log
+design-preview.png
+.DS_Store
