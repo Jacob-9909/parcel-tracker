@@ -71,12 +71,21 @@ body {
 .field { position: relative; }
 .field svg { position: absolute; left: 16px; top: 50%; transform: translateY(-50%); color: var(--muted); }
 .field input {
-  width: 100%; padding: 15px 16px 15px 46px; font-size: 16px;
+  width: 100%; padding: 15px 54px 15px 46px; font-size: 16px;
   color: var(--text); background: var(--card); border: 1px solid var(--card-border);
   border-radius: 14px; outline: none; transition: border 0.2s, box-shadow 0.2s;
 }
 .field input::placeholder { color: var(--muted); }
 .field input:focus { border-color: var(--accent); box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.15); }
+.field .submit {
+  position: absolute; right: 7px; top: 50%; transform: translateY(-50%);
+  width: 36px; height: 36px; border: 0; border-radius: 10px; cursor: pointer;
+  display: grid; place-items: center; color: #fff;
+  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  transition: transform 0.15s, opacity 0.2s;
+}
+.field .submit:active { transform: translateY(-50%) scale(0.92); }
+.field .submit:disabled { opacity: 0.35; cursor: default; }
 .hint { font-size: 12.5px; color: var(--muted); margin: 10px 2px 0; text-align: center; }
 
 /* ---- list ---- */
