@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 const POLL_MS = 5 * 60 * 1000; // 5분마다 자동 조회
 const STORE_KEY = "watched-parcels";
 const CARRIERS = { dhl: "DHL", fedex: "FedEx" };
+const FILTERS = [["all", "전체"], ["active", "진행중"], ["done", "완료"]];
 
 function timeAgo(ts) {
   if (!ts) return "";
@@ -24,6 +25,9 @@ function fmtDateTime(ts) {
 export default function Home() {
   const [carrier, setCarrier] = useState("dhl");
   const [input, setInput] = useState("");
+  const [filter, setFilter] = useState("all");
+  const [editing, setEditing] = useState(null); // 별명 편집 중인 id
+  const [editVal, setEditVal] = useState("");
   const [items, setItems] = useState([]);
   const [open, setOpen] = useState({}); // id → 타임라인 펼침 여부
   const itemsRef = useRef(items);
@@ -40,13 +44,14 @@ export default function Home() {
   }, [items]);
 
   function notify(item) {
+    const name = item.nickname || `${CARRIERS[item.carrier]} ${item.trackingNumber}`;
     if (typeof Notification !== "undefined" && Notification.permission === "granted") {
-      new Notification("📦 도착 완료", { body: `${CARRIERS[item.carrier]} ${item.trackingNumber} 배송이 도착했어요.` });
+      new Notification("📦 도착 완료", { body: `${name} 배송이 도착했어요.` });
     }
     fetch("/api/notify", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ carrier: item.carrier, trackingNumber: item.trackingNumber, status: item.status }),
+      body: JSON.stringify({ carrier: item.carrier, trackingNumber: item.trackingNumber, status: item.status, nickname: item.nickname }),
     }).catch(() => {});
   }
 
@@ -84,7 +89,7 @@ export default function Home() {
     if (typeof Notification !== "undefined" && Notification.permission === "default") {
       await Notification.requestPermission();
     }
-    const item = { id: `${carrier}-${trackingNumber}-${Date.now()}`, carrier, trackingNumber, status: "조회 중…", delivered: false, events: [], checking: true };
+    const item = { id: `${carrier}-${trackingNumber}-${Date.now()}`, carrier, trackingNumber, nickname: "", status: "조회 중…", delivered: false, events: [], checking: true };
     setItems((prev) => [item, ...prev]);
     setInput("");
     check(item);
@@ -96,6 +101,14 @@ export default function Home() {
   function toggle(id) {
     setOpen((o) => ({ ...o, [id]: !o[id] }));
   }
+  function startEdit(item) {
+    setEditing(item.id);
+    setEditVal(item.nickname || "");
+  }
+  function saveEdit(id) {
+    setItems((prev) => prev.map((x) => (x.id === id ? { ...x, nickname: editVal.trim() } : x)));
+    setEditing(null);
+  }
 
   useEffect(() => {
     const t = setInterval(() => {
@@ -103,6 +116,15 @@ export default function Home() {
     }, POLL_MS);
     return () => clearInterval(t);
   }, []);
+
+  const counts = {
+    all: items.length,
+    active: items.filter((x) => !x.delivered).length,
+    done: items.filter((x) => x.delivered).length,
+  };
+  const visible = items
+    .filter((x) => (filter === "all" ? true : filter === "active" ? !x.delivered : x.delivered))
+    .sort((a, b) => (a.delivered ? 1 : 0) - (b.delivered ? 1 : 0)); // 진행중 먼저
 
   return (
     <main className="wrap">
@@ -137,7 +159,7 @@ export default function Home() {
           <ArrowIcon />
         </button>
       </form>
-      <p className="hint">첫 등록 시 브라우저 알림을 허용하면 도착 팝업을 받을 수 있어요.</p>
+      <p className="hint">추가한 뒤 이름을 눌러 별명을 달 수 있어요. (예: 엄마 선물)</p>
 
       {items.length === 0 ? (
         <div className="empty">
@@ -145,71 +167,108 @@ export default function Home() {
           <p>아직 추적 중인 택배가 없어요.<br />위에 송장번호를 입력해 추가해보세요.</p>
         </div>
       ) : (
-        <ul className="list">
-          {items.map((x) => {
-            const events = x.events || [];
-            const isOpen = open[x.id];
-            return (
-              <li key={x.id} className={`card ${x.delivered ? "delivered" : ""}`}>
-                <div className="card-main">
-                  <div className="icon">{x.delivered ? "✅" : x.error ? "⚠️" : "🚚"}</div>
-                  <div className="meta">
-                    <div className="top">
-                      <span className={`chip ${x.carrier}`}>{CARRIERS[x.carrier]}</span>
-                      <span className="num">{x.trackingNumber}</span>
-                    </div>
-                    <div className={`status ${x.error ? "err" : ""}`}>
-                      {x.checking ? (
-                        <><span className="pulse" /> 조회 중…</>
-                      ) : x.error ? (
-                        x.error
-                      ) : (
-                        <>
-                          {!x.delivered && <span className="pulse" />}
-                          <span>{x.status}</span>
-                          {x.updatedAt ? <span className="when">· {fmtDateTime(x.updatedAt)}</span> : null}
-                        </>
-                      )}
-                    </div>
-                    {!x.checking && !x.error && x.checkedAt ? (
-                      <div className="checked">{timeAgo(x.checkedAt)} 확인함</div>
-                    ) : null}
-                  </div>
-                  <div className="actions">
-                    {events.length > 0 && (
-                      <button className={`ghost ${isOpen ? "up" : ""}`} onClick={() => toggle(x.id)} title="운송 이력">
-                        <ChevronIcon />
-                      </button>
-                    )}
-                    <button className={`ghost ${x.checking ? "spin" : ""}`} onClick={() => check(x)} disabled={x.checking} title="새로고침">
-                      <RefreshIcon />
-                    </button>
-                    <button className="ghost" onClick={() => remove(x.id)} title="삭제">
-                      <TrashIcon />
-                    </button>
-                  </div>
-                </div>
+        <>
+          <div className="filters">
+            {FILTERS.map(([key, label]) => (
+              <button key={key} className={filter === key ? "on" : ""} onClick={() => setFilter(key)}>
+                {label} <span className="cnt">{counts[key]}</span>
+              </button>
+            ))}
+          </div>
 
-                {isOpen && events.length > 0 && (
-                  <ol className="timeline">
-                    {[...events].reverse().map((e, i) => (
-                      <li key={i} className={i === 0 ? "cur" : ""}>
-                        <span className="tdot" />
-                        <div className="tbody">
-                          <div className="tk">{e.kind}</div>
-                          <div className="tm">
-                            {e.time ? fmtDateTime(e.time) : e.timeString}
-                            {e.where ? ` · ${e.where}` : ""}
-                          </div>
+          {visible.length === 0 ? (
+            <div className="empty small"><p>{filter === "done" ? "아직 도착한 택배가 없어요." : "진행 중인 택배가 없어요."}</p></div>
+          ) : (
+            <ul className="list">
+              {visible.map((x) => {
+                const events = x.events || [];
+                const isOpen = open[x.id];
+                return (
+                  <li key={x.id} className={`card ${x.delivered ? "delivered" : ""}`}>
+                    <div className="card-main">
+                      <div className="icon">{x.delivered ? "✅" : x.error ? "⚠️" : "🚚"}</div>
+                      <div className="meta">
+                        <div className="top">
+                          <span className={`chip ${x.carrier}`}>{CARRIERS[x.carrier]}</span>
+                          {editing === x.id ? (
+                            <input
+                              className="nick-edit"
+                              value={editVal}
+                              autoFocus
+                              maxLength={20}
+                              placeholder="별명 입력"
+                              onChange={(e) => setEditVal(e.target.value)}
+                              onBlur={() => saveEdit(x.id)}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter") saveEdit(x.id);
+                                if (e.key === "Escape") setEditing(null);
+                              }}
+                            />
+                          ) : (
+                            <>
+                              <button className={`title ${x.nickname ? "" : "unnamed"}`} onClick={() => startEdit(x)} title="별명 편집">
+                                {x.nickname || x.trackingNumber}
+                              </button>
+                              {x.nickname ? <span className="sub">{x.trackingNumber}</span> : (
+                                <button className="add-nick" onClick={() => startEdit(x)}>+ 별명</button>
+                              )}
+                            </>
+                          )}
                         </div>
-                      </li>
-                    ))}
-                  </ol>
-                )}
-              </li>
-            );
-          })}
-        </ul>
+                        <div className={`status ${x.error ? "err" : ""}`}>
+                          {x.checking ? (
+                            <><span className="pulse" /> 조회 중…</>
+                          ) : x.error ? (
+                            x.error
+                          ) : (
+                            <>
+                              {!x.delivered && <span className="pulse" />}
+                              <span>{x.status}</span>
+                              {x.updatedAt ? <span className="when">· {fmtDateTime(x.updatedAt)}</span> : null}
+                            </>
+                          )}
+                        </div>
+                        {!x.checking && !x.error && x.checkedAt ? (
+                          <div className="checked">{timeAgo(x.checkedAt)} 확인함</div>
+                        ) : null}
+                      </div>
+                      <div className="actions">
+                        {events.length > 0 && (
+                          <button className={`ghost ${isOpen ? "up" : ""}`} onClick={() => toggle(x.id)} title="운송 이력">
+                            <ChevronIcon />
+                          </button>
+                        )}
+                        <button className={`ghost ${x.checking ? "spin" : ""}`} onClick={() => check(x)} disabled={x.checking} title="새로고침">
+                          <RefreshIcon />
+                        </button>
+                        <button className="ghost" onClick={() => remove(x.id)} title="삭제">
+                          <TrashIcon />
+                        </button>
+                      </div>
+                    </div>
+
+                    {isOpen && events.length > 0 && (
+                      <ol className="timeline">
+                        {[...events].reverse().map((e, i) => (
+                          <li key={i} className={i === 0 ? "cur" : ""}>
+                            <span className="tdot" />
+                            <div className="tbody">
+                              <div className="tk">{e.kind}</div>
+                              <div className="tm">
+                                {e.time ? fmtDateTime(e.time) : e.timeString}
+                                {e.where ? ` · ${e.where}` : ""}
+                              </div>
+                            </div>
+                          </li>
+                        ))}
+                      </ol>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </>
       )}
     </main>
   );
@@ -219,6 +278,13 @@ function SearchIcon() {
   return (
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
       <circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" />
+    </svg>
+  );
+}
+function ArrowIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M5 12h14M13 6l6 6-6 6" />
     </svg>
   );
 }
@@ -233,13 +299,6 @@ function TrashIcon() {
   return (
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
       <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6" />
-    </svg>
-  );
-}
-function ArrowIcon() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M5 12h14M13 6l6 6-6 6" />
     </svg>
   );
 }
