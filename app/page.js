@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 
-const POLL_MS = 5 * 60 * 1000; // 5분마다 자동 조회
+const POLL_MS = 45 * 60 * 1000; // 45분마다 자동 조회
 const STORE_KEY = "watched-parcels";
 const CARRIERS = { dhl: "DHL", fedex: "FedEx" };
 const FILTERS = [["all", "전체"], ["active", "진행중"], ["done", "완료"]];
@@ -165,7 +165,7 @@ export default function Home() {
       <div className="hero">
         <span className="badge">◍ 실시간 배송 추적</span>
         <h1>택배 도착 알림</h1>
-        <p>택배사를 고르고 송장번호를 입력하세요.<br />5분마다 자동으로 조회하고 도착하면 알림을 보냅니다.</p>
+        <p>택배사를 고르고 송장번호를 입력하세요.<br />45분마다 자동으로 조회하고 도착하면 알림을 보냅니다.</p>
       </div>
 
       <div className="toggle">
