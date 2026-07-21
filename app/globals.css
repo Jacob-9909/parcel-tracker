@@ -330,7 +330,9 @@ body::before {
   display: inline-flex; 
   align-items: center; 
   gap: 6px; 
-  transition: all 0.25s;
+  /* all 0.25s 였음 — 탭 전환마다 색·테두리4방향·그림자 7개가 250ms씩 돌아 굼떠 보였다.
+     실제로 바뀌는 속성만, 짧게. */
+  transition: background-color 0.12s, border-color 0.12s, color 0.12s;
 }
 .filters button:hover { 
   color: var(--text); 
@@ -584,7 +586,7 @@ body::before {
 .ghost:active:not(:disabled) {
   transform: scale(0.95);
 }
-.ghost:disabled { 
+.ghost:disabled {
   opacity: 0.3; 
   cursor: default; 
 }
@@ -884,4 +886,172 @@ dialog.t-modal[open]::backdrop {
     transform: none !important;
     backdrop-filter: none !important;
   }
+}
+
+/* 한도 소진 시 택배사 공식 조회 링크 */
+.meta .checked .direct {
+  color: #a5b4fc;
+  text-decoration: none;
+  border-bottom: 1px dashed rgba(165, 180, 252, 0.4);
+}
+.meta .checked .direct:hover {
+  color: #c7d2fe;
+  border-bottom-color: #c7d2fe;
+}
+
+/* 키보드 포커스 표시 — 카드가 클릭 영역이므로 눈에 보여야 한다 */
+.card:focus-visible,
+.ghost:focus-visible,
+.filters button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* ---- 달력 (도착일 통계 + 날짜별 필터) ---- */
+.filters .cal-toggle { margin-left: auto; }
+/* popover 컨테이너 — 목록 위에 뜬다 */
+.cal-pop {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(340px, 92vw);
+  height: fit-content;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 20px;
+  background: #262633; /* 불투명 + 페이지(#030307)보다 확실히 밝게 — 떠 있는 표면 */
+  color: var(--text); /* [popover] UA 기본값이 color: CanvasText(검정)라 명시 필요 */
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+  overflow: visible;
+}
+.cal-pop::backdrop {
+  background: rgba(3, 3, 7, 0.4);
+  backdrop-filter: blur(5px);
+}
+.cal { padding: 14px; }
+.cal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+.cal-title { font-size: 14px; font-weight: 700; }
+.cal-total {
+  margin-left: 10px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--muted);
+  background: rgba(255, 255, 255, 0.09);
+  border-radius: 999px;
+  padding: 3px 9px;
+}
+.cal-nav { display: flex; gap: 6px; }
+.cal-nav button {
+  width: 28px; height: 28px;
+  border: 1px solid var(--card-border);
+  background: transparent;
+  color: var(--muted);
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 16px;
+  line-height: 1;
+}
+.cal-nav button:hover { color: var(--text); border-color: var(--card-border-hover); }
+.cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+}
+.cal-w {
+  text-align: center;
+  font-size: 11px;
+  font-weight: 600;
+  color: rgba(203, 213, 225, 0.8);
+  padding-bottom: 6px;
+}
+.cal-d {
+  position: relative;
+  aspect-ratio: 1;
+  border: 1px solid transparent;
+  background: transparent;
+  border-radius: 10px;
+  color: var(--text);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  font-family: inherit;
+  transition: background 0.15s, border-color 0.15s;
+}
+.cal-d .n { font-size: 12px; font-weight: 500; }
+.cal-d:disabled { color: rgba(203, 213, 225, 0.55); cursor: default; }
+.cal-d:not(:disabled):hover { background: rgba(255, 255, 255, 0.1); }
+.cal-d.today { border-color: rgba(99, 102, 241, 0.5); }
+.cal-d.on { background: var(--accent); border-color: var(--accent); }
+.cal-d.on .n { color: #fff; font-weight: 700; }
+.cal-d .dots { display: flex; gap: 3px; height: 5px; }
+.cal-d .dots i { width: 5px; height: 5px; border-radius: 50%; }
+.cal-d .dots i.dhl { background: var(--dhl); }
+.cal-d .dots i.fedex { background: var(--fedex-2); }
+.cal-d.on .dots i { background: rgba(255, 255, 255, 0.9); }
+
+.day-chip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--muted);
+  margin-bottom: 12px;
+}
+.day-chip b { color: var(--text); }
+.day-chip button {
+  margin-left: auto;
+  border: 1px solid var(--card-border);
+  background: transparent;
+  color: var(--muted);
+  border-radius: 8px;
+  padding: 5px 10px;
+  font-size: 12px;
+  font-family: inherit;
+  cursor: pointer;
+}
+.day-chip button:hover { color: var(--text); border-color: var(--card-border-hover); }
+
+/* ---- 날짜 그룹 헤더 / 더보기 ---- */
+.list .group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--muted);
+  padding: 6px 4px 2px;
+  list-style: none;
+}
+.list .group-head .cnt {
+  font-size: 11px;
+  font-weight: 500;
+  color: rgba(148, 163, 184, 0.7);
+  background: rgba(255, 255, 255, 0.05);
+  border-radius: 999px;
+  padding: 2px 7px;
+}
+.list .group-more { list-style: none; }
+.list .group-more button {
+  width: 100%;
+  border: 1px dashed var(--card-border);
+  background: transparent;
+  color: var(--muted);
+  border-radius: 12px;
+  padding: 9px;
+  font-size: 12.5px;
+  font-family: inherit;
+  cursor: pointer;
+  transition: color 0.15s, border-color 0.15s;
+}
+.list .group-more button:hover {
+  color: var(--text);
+  border-color: var(--card-border-hover);
 }
