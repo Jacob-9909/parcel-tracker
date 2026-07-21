@@ -7,8 +7,9 @@
     "start": "next start"
   },
   "dependencies": {
-    "nodemailer": "^6.9.16",
+    "framer-motion": "^12.42.2",
     "next": "^15.1.0",
+    "nodemailer": "^6.9.16",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { motion, AnimatePresence } from "framer-motion";
 
 const POLL_MS = 5 * 60 * 1000; // 5분마다 자동 조회
 const STORE_KEY = "watched-parcels";
@@ -29,7 +30,14 @@ export default function Home() {
   const [editing, setEditing] = useState(null); // 별명 편집 중인 id
   const [editVal, setEditVal] = useState("");
   const [items, setItems] = useState([]);
-  const [open, setOpen] = useState({}); // id → 타임라인 펼침 여부
+  
+  // Modals and Interaction states
+  const [deletingItem, setDeletingItem] = useState(null);
+  const [selectedItem, setSelectedItem] = useState(null);
+  const [isShaking, setIsShaking] = useState(false);
+  
+  const deleteDialogRef = useRef(null);
+  const detailDialogRef = useRef(null);
   const itemsRef = useRef(items);
   itemsRef.current = items;
 
@@ -75,6 +83,10 @@ export default function Home() {
             checkedAt: Date.now(),
           };
           if (!wasDelivered && next.delivered) notify(next);
+          // 만약 현재 오픈된 모달의 아이템이 갱신되었다면 모달 정보도 갱신
+          if (selectedItem && selectedItem.id === x.id) {
+            setSelectedItem(next);
+          }
           return next;
         })
       );
@@ -85,7 +97,11 @@ export default function Home() {
 
   async function add() {
     const trackingNumber = input.replace(/\s+/g, ""); // 공백 전부 제거
-    if (!trackingNumber) return;
+    if (!trackingNumber) {
+      setIsShaking(true);
+      setTimeout(() => setIsShaking(false), 400);
+      return;
+    }
     if (typeof Notification !== "undefined" && Notification.permission === "default") {
       await Notification.requestPermission();
     }
@@ -98,17 +114,34 @@ export default function Home() {
   function remove(id) {
     setItems((prev) => prev.filter((x) => x.id !== id));
   }
-  function toggle(id) {
-    setOpen((o) => ({ ...o, [id]: !o[id] }));
-  }
-  function startEdit(item) {
+
+  function startEdit(item, e) {
+    e.stopPropagation(); // 카드 클릭 상세 열기 전파 방지
     setEditing(item.id);
     setEditVal(item.nickname || "");
   }
+
   function saveEdit(id) {
     setItems((prev) => prev.map((x) => (x.id === id ? { ...x, nickname: editVal.trim() } : x)));
     setEditing(null);
   }
+
+  function openDetail(item) {
+    setSelectedItem(item);
+    detailDialogRef.current?.showModal();
+  }
+
+  function openDeleteConfirm(item, e) {
+    e.stopPropagation(); // 카드 클릭 상세 열기 전파 방지
+    setDeletingItem(item);
+    deleteDialogRef.current?.showModal();
+  }
+
+  const handleBackdropClick = (e, ref) => {
+    if (e.target === ref.current) {
+      ref.current.close();
+    }
+  };
 
   useEffect(() => {
     const t = setInterval(() => {
@@ -122,6 +155,7 @@ export default function Home() {
     active: items.filter((x) => !x.delivered).length,
     done: items.filter((x) => x.delivered).length,
   };
+  
   const visible = items
     .filter((x) => (filter === "all" ? true : filter === "active" ? !x.delivered : x.delivered))
     .sort((a, b) => (a.delivered ? 1 : 0) - (b.delivered ? 1 : 0)); // 진행중 먼저
@@ -144,7 +178,7 @@ export default function Home() {
         ))}
       </div>
 
-      <form className="field" onSubmit={(e) => { e.preventDefault(); add(); }}>
+      <form className={`field ${isShaking ? "is-shaking" : ""}`} onSubmit={(e) => { e.preventDefault(); add(); }}>
         <SearchIcon />
         <input
           value={input}
@@ -155,8 +189,9 @@ export default function Home() {
           autoCapitalize="off"
           autoCorrect="off"
         />
-        <button type="submit" className="submit" aria-label="추가" disabled={!input.trim()}>
-          <ArrowIcon />
+        <button type="submit" className={`submit ${input.trim() ? "active" : ""}`} aria-label="추가">
+          <span className="key-label">Enter</span>
+          <span className="key-symbol">↵</span>
         </button>
       </form>
       <p className="hint">추가한 뒤 이름을 눌러 별명을 달 수 있어요. (예: 엄마 선물)</p>
@@ -179,97 +214,208 @@ export default function Home() {
           {visible.length === 0 ? (
             <div className="empty small"><p>{filter === "done" ? "아직 도착한 택배가 없어요." : "진행 중인 택배가 없어요."}</p></div>
           ) : (
-            <ul className="list">
-              {visible.map((x) => {
-                const events = x.events || [];
-                const isOpen = open[x.id];
-                return (
-                  <li key={x.id} className={`card ${x.delivered ? "delivered" : ""}`}>
-                    <div className="card-main">
-                      <div className="icon">{x.delivered ? "✅" : x.error ? "⚠️" : "🚚"}</div>
-                      <div className="meta">
-                        <div className="top">
-                          <span className={`chip ${x.carrier}`}>{CARRIERS[x.carrier]}</span>
-                          {editing === x.id ? (
-                            <input
-                              className="nick-edit"
-                              value={editVal}
-                              autoFocus
-                              maxLength={20}
-                              placeholder="별명 입력"
-                              onChange={(e) => setEditVal(e.target.value)}
-                              onBlur={() => saveEdit(x.id)}
-                              onKeyDown={(e) => {
-                                if (e.key === "Enter") saveEdit(x.id);
-                                if (e.key === "Escape") setEditing(null);
-                              }}
-                            />
-                          ) : (
-                            <>
-                              <button className={`title ${x.nickname ? "" : "unnamed"}`} onClick={() => startEdit(x)} title="별명 편집">
-                                {x.nickname || x.trackingNumber}
-                              </button>
-                              {x.nickname ? <span className="sub">{x.trackingNumber}</span> : (
-                                <button className="add-nick" onClick={() => startEdit(x)}>+ 별명</button>
+            <motion.ul className="list" layout>
+              <AnimatePresence mode="popLayout">
+                {visible.map((x) => {
+                  return (
+                    <motion.li
+                      key={x.id}
+                      layout
+                      initial={{ opacity: 0, y: 12, scale: 0.96 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={{ opacity: 0, scale: 0.92, transition: { duration: 0.15 } }}
+                      transition={{ type: "spring", stiffness: 380, damping: 30 }}
+                      className={`card ${
+                        x.delivered 
+                          ? "delivered" 
+                          : x.error 
+                            ? "error-state" 
+                            : x.checking 
+                              ? "checking-state" 
+                              : ""
+                      }`}
+                      onClick={() => openDetail(x)}
+                    >
+                      <div className="card-main">
+                        <div className="icon">{x.delivered ? "✅" : x.error ? "⚠️" : "🚚"}</div>
+                        <div className="meta">
+                          <div className="top">
+                            <span className={`chip ${x.carrier}`}>{CARRIERS[x.carrier]}</span>
+                            <AnimatePresence mode="wait">
+                              {editing === x.id ? (
+                                <motion.input
+                                  key="edit-input"
+                                  initial={{ opacity: 0, scale: 0.95 }}
+                                  animate={{ opacity: 1, scale: 1 }}
+                                  exit={{ opacity: 0, scale: 0.95 }}
+                                  transition={{ duration: 0.12 }}
+                                  className="nick-edit"
+                                  value={editVal}
+                                  autoFocus
+                                  maxLength={20}
+                                  placeholder="별명 입력"
+                                  onClick={(e) => e.stopPropagation()} // 상세 보기 모달 전파 차단
+                                  onChange={(e) => setEditVal(e.target.value)}
+                                  onBlur={() => saveEdit(x.id)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === "Enter") saveEdit(x.id);
+                                    if (e.key === "Escape") setEditing(null);
+                                  }}
+                                />
+                              ) : (
+                                <motion.div
+                                  key="text-display"
+                                  initial={{ opacity: 0, y: -4 }}
+                                  animate={{ opacity: 1, y: 0 }}
+                                  exit={{ opacity: 0, y: 4 }}
+                                  transition={{ duration: 0.15 }}
+                                  style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}
+                                >
+                                  <button className={`title ${x.nickname ? "" : "unnamed"}`} onClick={(e) => startEdit(x, e)} title="별명 편집">
+                                    {x.nickname || x.trackingNumber}
+                                  </button>
+                                  {x.nickname ? <span className="sub">{x.trackingNumber}</span> : (
+                                    <button className="add-nick" onClick={(e) => startEdit(x, e)}>+ 별명</button>
+                                  )}
+                                </motion.div>
                               )}
-                            </>
-                          )}
+                            </AnimatePresence>
+                          </div>
+                          <div className={`status ${x.error ? "err" : ""}`}>
+                            {x.checking ? (
+                              <><span className="pulse" /> 조회 중…</>
+                            ) : x.error ? (
+                              x.error
+                            ) : (
+                              <>
+                                {!x.delivered && <span className="pulse" />}
+                                <span>{x.status}</span>
+                                {x.updatedAt ? <span className="when">· {fmtDateTime(x.updatedAt)}</span> : null}
+                              </>
+                            )}
+                          </div>
+                          {!x.checking && !x.error && x.checkedAt ? (
+                            <div className="checked">{timeAgo(x.checkedAt)} 확인함</div>
+                          ) : null}
                         </div>
-                        <div className={`status ${x.error ? "err" : ""}`}>
-                          {x.checking ? (
-                            <><span className="pulse" /> 조회 중…</>
-                          ) : x.error ? (
-                            x.error
-                          ) : (
-                            <>
-                              {!x.delivered && <span className="pulse" />}
-                              <span>{x.status}</span>
-                              {x.updatedAt ? <span className="when">· {fmtDateTime(x.updatedAt)}</span> : null}
-                            </>
-                          )}
-                        </div>
-                        {!x.checking && !x.error && x.checkedAt ? (
-                          <div className="checked">{timeAgo(x.checkedAt)} 확인함</div>
-                        ) : null}
-                      </div>
-                      <div className="actions">
-                        {events.length > 0 && (
-                          <button className={`ghost ${isOpen ? "up" : ""}`} onClick={() => toggle(x.id)} title="운송 이력">
-                            <ChevronIcon />
+                        <div className="actions">
+                          <button className={`ghost ${x.checking ? "spin" : ""}`} onClick={(e) => { e.stopPropagation(); check(x); }} disabled={x.checking} title="새로고침">
+                            <RefreshIcon />
                           </button>
-                        )}
-                        <button className={`ghost ${x.checking ? "spin" : ""}`} onClick={() => check(x)} disabled={x.checking} title="새로고침">
-                          <RefreshIcon />
-                        </button>
-                        <button className="ghost" onClick={() => remove(x.id)} title="삭제">
-                          <TrashIcon />
-                        </button>
+                          <button className="ghost" onClick={(e) => openDeleteConfirm(x, e)} title="삭제">
+                            <TrashIcon />
+                          </button>
+                        </div>
                       </div>
-                    </div>
-
-                    {isOpen && events.length > 0 && (
-                      <ol className="timeline">
-                        {[...events].reverse().map((e, i) => (
-                          <li key={i} className={i === 0 ? "cur" : ""}>
-                            <span className="tdot" />
-                            <div className="tbody">
-                              <div className="tk">{e.kind}</div>
-                              <div className="tm">
-                                {e.time ? fmtDateTime(e.time) : e.timeString}
-                                {e.where ? ` · ${e.where}` : ""}
-                              </div>
-                            </div>
-                          </li>
-                        ))}
-                      </ol>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
+                    </motion.li>
+                  );
+                })}
+              </AnimatePresence>
+            </motion.ul>
           )}
         </>
       )}
+
+      {/* ---- Delete Confirmation Dialog Modal ---- */}
+      <dialog
+        ref={deleteDialogRef}
+        className="t-modal"
+        onClick={(e) => handleBackdropClick(e, deleteDialogRef)}
+        onClose={() => setDeletingItem(null)}
+      >
+        {deletingItem && (
+          <div style={{ display: "flex", flexDirection: "column" }}>
+            <div className="modal-header">
+              <h3>📦 택배 추적 삭제</h3>
+              <button className="modal-close-btn" onClick={() => deleteDialogRef.current?.close()}>&times;</button>
+            </div>
+            <p style={{ margin: 0, fontSize: "14.5px", lineHeight: "1.6", color: "var(--muted)" }}>
+              <strong style={{ color: "var(--text)" }}>{deletingItem.nickname || deletingItem.trackingNumber}</strong> 택배의 추적을 중단하고 목록에서 삭제하시겠습니까?
+            </p>
+            <div className="modal-actions">
+              <button className="modal-btn secondary" onClick={() => deleteDialogRef.current?.close()}>취소</button>
+              <button className="modal-btn danger" onClick={() => {
+                remove(deletingItem.id);
+                deleteDialogRef.current?.close();
+              }}>삭제</button>
+            </div>
+          </div>
+        )}
+      </dialog>
+
+      {/* ---- Timeline Detail Dialog Modal ---- */}
+      <dialog
+        ref={detailDialogRef}
+        className="t-modal"
+        onClick={(e) => handleBackdropClick(e, detailDialogRef)}
+        onClose={() => setSelectedItem(null)}
+      >
+        {selectedItem && (
+          <div style={{ display: "flex", flexDirection: "column" }}>
+            <div className="modal-header">
+              <h3>📦 배송 상세 정보</h3>
+              <button className="modal-close-btn" onClick={() => detailDialogRef.current?.close()}>&times;</button>
+            </div>
+            
+            <div className="modal-detail-info">
+              <div className="modal-detail-row">
+                <span className="modal-detail-label">택배사</span>
+                <span className={`chip ${selectedItem.carrier}`}>{CARRIERS[selectedItem.carrier]}</span>
+              </div>
+              <div className="modal-detail-row">
+                <span className="modal-detail-label">송장번호</span>
+                <span className="modal-detail-value">{selectedItem.trackingNumber}</span>
+              </div>
+              {selectedItem.nickname && (
+                <div className="modal-detail-row">
+                  <span className="modal-detail-label">별명</span>
+                  <span className="modal-detail-value">{selectedItem.nickname}</span>
+                </div>
+              )}
+              <div className="modal-detail-row">
+                <span className="modal-detail-label">현재 상태</span>
+                <span className="modal-detail-value" style={{ color: selectedItem.delivered ? "var(--green)" : "var(--amber)" }}>
+                  {selectedItem.status}
+                </span>
+              </div>
+              {selectedItem.checkedAt && (
+                <div className="modal-detail-row">
+                  <span className="modal-detail-label">최종 동기화</span>
+                  <span className="modal-detail-value">{fmtDateTime(selectedItem.checkedAt)}</span>
+                </div>
+              )}
+            </div>
+
+            <div className="modal-timeline-title">배송 타임라인 ({selectedItem.events?.length || 0})</div>
+            <div className="modal-timeline-container">
+              {selectedItem.events && selectedItem.events.length > 0 ? (
+                <ol className="timeline" style={{ borderTop: "none", marginTop: 0, paddingTop: 0 }}>
+                  {[...selectedItem.events].reverse().map((e, i) => (
+                    <li key={i} className={i === 0 ? "cur" : ""}>
+                      <span className="tdot" />
+                      <div className="tbody">
+                        <div className="tk">{e.kind}</div>
+                        <div className="tm">
+                          {e.time ? fmtDateTime(e.time) : e.timeString}
+                          {e.where ? ` · ${e.where}` : ""}
+                        </div>
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              ) : (
+                <div style={{ textAlign: "center", color: "var(--muted)", padding: "32px 0", fontSize: "14px" }}>
+                  📦 아직 상세 운송 이력이 등록되지 않았습니다.
+                </div>
+              )}
+            </div>
+
+            <div className="modal-actions">
+              <button className="modal-btn secondary" onClick={() => detailDialogRef.current?.close()}>닫기</button>
+            </div>
+          </div>
+        )}
+      </dialog>
     </main>
   );
 }
@@ -302,10 +448,4 @@ function TrashIcon() {
     </svg>
   );
 }
-function ChevronIcon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="m6 9 6 6 6-6" />
-    </svg>
-  );
-}
+
