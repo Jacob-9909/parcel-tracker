@@ -16,3 +16,4 @@
 *.log
 design-preview.png
 .DS_Store
+.vercel

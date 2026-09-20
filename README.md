@@ -25,14 +25,27 @@ npm run dev                        # http://localhost:3000
 - 또는 **sweettracker.co.kr** 가입 후 발급
 - `.env.local` 의 `SWEETTRACKER_API_KEY=` 에 붙여넣기
 
-> `.env.local` 에 들어있는 `eq04nwS5eQul42h6BZig3Q` 는 스윗트래커 공개 **데모 키**로, 테스트용이라 한도가 낮고 공유됩니다. 실사용 전 본인 키로 교체하세요.
+> 스윗트래커 키는 **한 달 100건 / 발급일로부터 1개월** 짜리다. 만료되면 조회가
+> `{"status":false,"code":"101"}` 로 전부 실패한다. 달마다 새 키를 발급해 아래 두 곳을 바꾼다.
+
+```bash
+# 1) 로컬
+sed -i '' 's/^SWEETTRACKER_API_KEY=.*/SWEETTRACKER_API_KEY=<새키>/' .env.local
+
+# 2) 운영(Vercel) — 지우고 다시 넣어야 한다
+vercel env rm SWEETTRACKER_API_KEY production --yes
+vercel env add SWEETTRACKER_API_KEY production --value <새키> --yes
+vercel --prod   # 환경변수는 재배포해야 반영된다
+
+# 남은 한도 확인
+curl -s -X POST https://info.sweettracker.co.kr/api/v1/key/usage \
+  -H 'Content-Type: application/json' -d '{"t_key":"<새키>"}'
+```
 
 ## 배포 (Vercel)
 
-```bash
-vercel
-# 대시보드 Settings → Environment Variables 에 SWEETTRACKER_API_KEY 등록
-```
+GitHub `Jacob-9909/parcel-tracker` 와 연결돼 있어 `main` 푸시하면 자동 배포된다.
+환경변수는 Production·Development 에 등록돼 있다 (`vercel env ls`).
 
 ## 참고
 

@@ -16,9 +16,10 @@ export async function GET(request) {
   const key = process.env.SWEETTRACKER_API_KEY;
   if (!key) return Response.json({ error: "SWEETTRACKER_API_KEY not set" }, { status: 500 });
 
-  const url = `${BASE}?t_key=${encodeURIComponent(key)}&t_code=${code}&t_invoice=${encodeURIComponent(trackingNumber)}`;
+  // 2026-10-30부터 GET 지원 종료 — POST(form-urlencoded)만 지원.
+  const body = new URLSearchParams({ t_key: key, t_code: String(code), t_invoice: trackingNumber });
   try {
-    const res = await fetch(url);
+    const res = await fetch(BASE, { method: "POST", body });
     if (!res.ok) throw new Error(`sweettracker HTTP ${res.status}`);
     return Response.json(parseSmart(await res.json()));
   } catch (e) {
